@@ -157,11 +157,11 @@ async function applySession(session) {
     if (isAdmin) {
         userRoleBadge.textContent = 'Quản trị viên (Admin)';
         userRoleBadge.classList.add('admin');
-        permissionHint.textContent = 'Admin: Toàn quyền thêm, sửa, xóa dữ liệu';
+        permissionHint.textContent = 'Admin: Thêm, đánh dấu đã mua, sửa & xóa món';
     } else {
         userRoleBadge.textContent = 'Thành viên';
         userRoleBadge.classList.remove('admin');
-        permissionHint.textContent = 'Thành viên: Xem & thêm món mới';
+        permissionHint.textContent = 'Thành viên: Xem, thêm món & tích đã mua';
     }
 
     setupRealtime();
@@ -248,14 +248,14 @@ form.addEventListener('submit', async (e) => {
 });
 
 window.togglePurchased = async (id, currentStatus) => {
-    if (!isAdmin) return;
+    if (!currentUser) return;
     const { error } = await supabase.from('wishlist').update({ purchased: !currentStatus }).eq('id', id);
     if (error) alert('Không cập nhật được: ' + error.message);
     loadItems();
 };
 
 window.changePriority = async (id, newPriority) => {
-    if (!isAdmin) return;
+    if (!currentUser) return;
     const { error } = await supabase.from('wishlist').update({ priority: newPriority }).eq('id', id);
     if (error) alert('Không cập nhật được: ' + error.message);
     loadItems();
@@ -355,7 +355,7 @@ function renderTable() {
                     : '<span style="color:#aaa; font-size:0.85rem;">Không có link</span>'}
             </td>
             <td>
-                <select class="priority-select" ${isAdmin ? '' : 'disabled'} onchange="changePriority(${item.id}, this.value)">
+                <select class="priority-select" onchange="changePriority(${item.id}, this.value)">
                     <option value="high" ${item.priority === 'high' ? 'selected' : ''}>Rất cần / Cực thích</option>
                     <option value="med" ${item.priority === 'med' ? 'selected' : ''}>Thích vừa vừa</option>
                     <option value="low" ${item.priority === 'low' ? 'selected' : ''}>Mua sau cũng được</option>
@@ -364,7 +364,6 @@ function renderTable() {
             <td style="text-align: center;">
                 <input type="checkbox" class="checkbox-status"
                     ${item.purchased ? 'checked' : ''}
-                    ${isAdmin ? '' : 'disabled'}
                     onchange="togglePurchased(${item.id}, ${item.purchased})">
             </td>
             <td style="text-align: center;">
