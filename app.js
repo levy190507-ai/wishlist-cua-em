@@ -30,6 +30,8 @@ async function loadItems() {
     allItems = data || [];
     sortAndRender();
     syncStatus.textContent = "Đã đồng bộ trực tuyến";
+    syncStatus.style.backgroundColor = "#e8f5e9";
+    syncStatus.style.color = "#2e7d32";
 }
 
 function sortAndRender() {
