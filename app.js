@@ -7,11 +7,147 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 let allItems = [];
 let currentFilter = 'all';
+let authMode = 'login';
+let currentUser = null;
+let isAdmin = false;
+let realtimeChannel = null;
+
+const authSection = document.getElementById('authSection');
+const appSection = document.getElementById('appSection');
+const authForm = document.getElementById('authForm');
+const authMessage = document.getElementById('authMessage');
+const authSubmitBtn = document.getElementById('authSubmitBtn');
+const tabLogin = document.getElementById('tabLogin');
+const tabRegister = document.getElementById('tabRegister');
+
+const userEmailDisplay = document.getElementById('userEmailDisplay');
+const userRoleBadge = document.getElementById('userRoleBadge');
+const permissionHint = document.getElementById('permissionHint');
 
 const form = document.getElementById('wishlistForm');
 const tbody = document.getElementById('wishlistBody');
 const syncStatus = document.getElementById('syncStatus');
 const notifyBanner = document.getElementById('notifyBanner');
+
+const editModal = document.getElementById('editModal');
+const editForm = document.getElementById('editForm');
+
+window.switchAuthMode = (mode) => {
+    authMode = mode;
+    authMessage.textContent = '';
+    if (mode === 'login') {
+        tabLogin.classList.add('active');
+        tabRegister.classList.remove('active');
+        authSubmitBtn.textContent = 'Đăng nhập';
+    } else {
+        tabRegister.classList.add('active');
+        tabLogin.classList.remove('active');
+        authSubmitBtn.textContent = 'Tạo tài khoản';
+    }
+};
+
+authForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('authEmail').value.trim();
+    const password = document.getElementById('authPassword').value;
+    authMessage.textContent = 'Đang xử lý...';
+    authMessage.style.color = '#555';
+
+    if (authMode === 'login') {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) {
+            authMessage.style.color = '#e74c3c';
+            authMessage.textContent = 'Sai email hoặc mật khẩu: ' + error.message;
+            return;
+        }
+        authForm.reset();
+        authMessage.textContent = '';
+    } else {
+        const { data, error } = await supabase.auth.signUp({ email, password });
+        if (error) {
+            authMessage.style.color = '#e74c3c';
+            authMessage.textContent = 'Không đăng ký được: ' + error.message;
+            return;
+        }
+        if (data.session) {
+            authForm.reset();
+            authMessage.textContent = '';
+        } else {
+            authMessage.style.color = '#2e7d32';
+            authMessage.textContent = 'Đăng ký thành công! Hãy kiểm tra email hoặc đăng nhập.';
+        }
+    }
+});
+
+window.handleLogout = async () => {
+    await supabase.auth.signOut();
+};
+
+async function fetchUserRole(userId) {
+    const { data, error } = await supabase
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+    if (error || !data) return 'user';
+    return data.role;
+}
+
+async function applySession(session) {
+    if (!session || !session.user) {
+        currentUser = null;
+        isAdmin = false;
+        authSection.style.display = 'block';
+        appSection.style.display = 'none';
+        syncStatus.textContent = 'Vui lòng đăng nhập để sử dụng';
+        syncStatus.style.backgroundColor = '#fff0f3';
+        syncStatus.style.color = '#ff477e';
+        if (realtimeChannel) {
+            supabase.removeChannel(realtimeChannel);
+            realtimeChannel = null;
+        }
+        return;
+    }
+
+    currentUser = session.user;
+    const role = await fetchUserRole(currentUser.id);
+    isAdmin = role === 'admin';
+
+    authSection.style.display = 'none';
+    appSection.style.display = 'block';
+    userEmailDisplay.textContent = currentUser.email;
+
+    if (isAdmin) {
+        userRoleBadge.textContent = 'Quản trị viên (Admin)';
+        userRoleBadge.classList.add('admin');
+        permissionHint.textContent = 'Admin: Toàn quyền thêm, sửa, xóa dữ liệu';
+    } else {
+        userRoleBadge.textContent = 'Thành viên';
+        userRoleBadge.classList.remove('admin');
+        permissionHint.textContent = 'Thành viên: Xem & thêm món mới';
+    }
+
+    setupRealtime();
+    await loadItems();
+}
+
+function setupRealtime() {
+    if (realtimeChannel) return;
+    realtimeChannel = supabase
+        .channel('wishlist-realtime')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wishlist' }, (payload) => {
+            showNewItemAlert(payload.new.name);
+            loadItems();
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'wishlist' }, () => {
+            loadItems();
+        })
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'wishlist' }, () => {
+            loadItems();
+        })
+        .subscribe();
+}
 
 async function loadItems() {
     const { data, error } = await supabase
@@ -20,18 +156,17 @@ async function loadItems() {
         .order('created_at', { ascending: false });
 
     if (error) {
-        syncStatus.textContent = "Lỗi kết nối Supabase (kiểm tra lại bảng wishlist hoặc RLS)";
-        syncStatus.style.backgroundColor = "#ffebee";
-        syncStatus.style.color = "#c62828";
-        console.error(error);
+        syncStatus.textContent = 'Lỗi tải dữ liệu từ Supabase';
+        syncStatus.style.backgroundColor = '#ffebee';
+        syncStatus.style.color = '#c62828';
         return;
     }
 
     allItems = data || [];
     sortAndRender();
-    syncStatus.textContent = "Đã đồng bộ trực tuyến";
-    syncStatus.style.backgroundColor = "#e8f5e9";
-    syncStatus.style.color = "#2e7d32";
+    syncStatus.textContent = 'Đã đồng bộ trực tuyến';
+    syncStatus.style.backgroundColor = '#e8f5e9';
+    syncStatus.style.color = '#2e7d32';
 }
 
 function sortAndRender() {
@@ -50,22 +185,10 @@ function showNewItemAlert(itemName) {
     document.title = `(1) Mới: ${itemName} - Wishlist`;
 }
 
-supabase
-    .channel('wishlist-realtime')
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wishlist' }, (payload) => {
-        showNewItemAlert(payload.new.name);
-        loadItems();
-    })
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'wishlist' }, () => {
-        loadItems();
-    })
-    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'wishlist' }, () => {
-        loadItems();
-    })
-    .subscribe();
-
 form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!currentUser) return;
+
     const name = document.getElementById('itemName').value.trim();
     let link = document.getElementById('itemLink').value.trim();
     const priority = document.getElementById('itemPriority').value;
@@ -80,7 +203,7 @@ form.addEventListener('submit', async (e) => {
     ]);
 
     if (error) {
-        alert("Không thêm được món đồ: " + error.message);
+        alert('Không thêm được món đồ: ' + error.message);
         return;
     }
 
@@ -89,18 +212,70 @@ form.addEventListener('submit', async (e) => {
 });
 
 window.togglePurchased = async (id, currentStatus) => {
-    await supabase.from('wishlist').update({ purchased: !currentStatus }).eq('id', id);
+    if (!isAdmin) return;
+    const { error } = await supabase.from('wishlist').update({ purchased: !currentStatus }).eq('id', id);
+    if (error) alert('Không cập nhật được: ' + error.message);
     loadItems();
 };
 
 window.changePriority = async (id, newPriority) => {
-    await supabase.from('wishlist').update({ priority: newPriority }).eq('id', id);
+    if (!isAdmin) return;
+    const { error } = await supabase.from('wishlist').update({ priority: newPriority }).eq('id', id);
+    if (error) alert('Không cập nhật được: ' + error.message);
     loadItems();
 };
 
+window.openEditModal = (id) => {
+    if (!isAdmin) return;
+    const item = allItems.find(i => i.id === id);
+    if (!item) return;
+
+    document.getElementById('editItemId').value = item.id;
+    document.getElementById('editItemName').value = item.name;
+    document.getElementById('editItemLink').value = item.link || '';
+    document.getElementById('editItemPriority').value = item.priority || 'med';
+    document.getElementById('editItemPurchased').checked = Boolean(item.purchased);
+    editModal.style.display = 'flex';
+};
+
+window.closeEditModal = () => {
+    editModal.style.display = 'none';
+};
+
+editForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+
+    const id = Number(document.getElementById('editItemId').value);
+    const name = document.getElementById('editItemName').value.trim();
+    let link = document.getElementById('editItemLink').value.trim();
+    const priority = document.getElementById('editItemPriority').value;
+    const purchased = document.getElementById('editItemPurchased').checked;
+
+    if (!name) return;
+    if (link && !link.startsWith('http://') && !link.startsWith('https://')) {
+        link = 'https://' + link;
+    }
+
+    const { error } = await supabase
+        .from('wishlist')
+        .update({ name, link, priority, purchased })
+        .eq('id', id);
+
+    if (error) {
+        alert('Lỗi lưu chỉnh sửa: ' + error.message);
+        return;
+    }
+
+    closeEditModal();
+    loadItems();
+});
+
 window.deleteItem = async (id) => {
-    if (confirm("Bạn có chắc muốn xóa món này khỏi danh sách không?")) {
-        await supabase.from('wishlist').delete().eq('id', id);
+    if (!isAdmin) return;
+    if (confirm('Bạn có chắc muốn xóa món này khỏi danh sách không?')) {
+        const { error } = await supabase.from('wishlist').delete().eq('id', id);
+        if (error) alert('Không xóa được: ' + error.message);
         loadItems();
     }
 };
@@ -139,24 +314,30 @@ function renderTable() {
             <td><strong>${index + 1}</strong></td>
             <td class="item-name">${escapeHtml(item.name)}</td>
             <td>
-                ${item.link 
-                    ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer" class="btn-link">Mở link mua ↗</a>` 
+                ${item.link
+                    ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer" class="btn-link">Mở link mua ↗</a>`
                     : '<span style="color:#aaa; font-size:0.85rem;">Không có link</span>'}
             </td>
             <td>
-                <select class="priority-select" onchange="changePriority(${item.id}, this.value)">
+                <select class="priority-select" ${isAdmin ? '' : 'disabled'} onchange="changePriority(${item.id}, this.value)">
                     <option value="high" ${item.priority === 'high' ? 'selected' : ''}>Rất cần / Cực thích</option>
                     <option value="med" ${item.priority === 'med' ? 'selected' : ''}>Thích vừa vừa</option>
                     <option value="low" ${item.priority === 'low' ? 'selected' : ''}>Mua sau cũng được</option>
                 </select>
             </td>
             <td style="text-align: center;">
-                <input type="checkbox" class="checkbox-status" 
-                    ${item.purchased ? 'checked' : ''} 
+                <input type="checkbox" class="checkbox-status"
+                    ${item.purchased ? 'checked' : ''}
+                    ${isAdmin ? '' : 'disabled'}
                     onchange="togglePurchased(${item.id}, ${item.purchased})">
             </td>
             <td style="text-align: center;">
-                <button class="btn-delete" onclick="deleteItem(${item.id})" title="Xóa">✕</button>
+                ${isAdmin
+                    ? `<div class="action-group">
+                        <button type="button" class="btn-edit" onclick="openEditModal(${item.id})">Sửa</button>
+                        <button type="button" class="btn-delete" onclick="deleteItem(${item.id})" title="Xóa">✕</button>
+                       </div>`
+                    : '<span style="color:#bbb; font-size:0.82rem;">Chỉ Admin</span>'}
             </td>
         </tr>
     `).join('');
@@ -168,4 +349,10 @@ function escapeHtml(text) {
     return div.innerHTML;
 }
 
-loadItems();
+supabase.auth.onAuthStateChange((_event, session) => {
+    applySession(session);
+});
+
+supabase.auth.getSession().then(({ data: { session } }) => {
+    applySession(session);
+});
