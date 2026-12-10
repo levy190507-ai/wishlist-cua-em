@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wishlist Của Em</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>Wishlist Của Em</h1>
+            <p>Lưu lại những món đồ yêu thích để cập nhật mỗi ngày</p>
+            <div id="syncStatus" class="status-badge">Đang kết nối dữ liệu...</div>
+        </header>
+
+        <div class="card">
+            <form id="wishlistForm" class="form-grid">
+                <div class="form-group">
+                    <label for="itemName">Tên món đồ *</label>
+                    <input type="text" id="itemName" placeholder="VD: Son Romand màu 06, Váy hoa..." required>
+                </div>
+                <div class="form-group">
+                    <label for="itemLink">Link mua hàng (Shopee, Lazada, TikTok...)</label>
+                    <input type="url" id="itemLink" placeholder="https://...">
+                </div>
+                <div class="form-group">
+                    <label for="itemPriority">Độ cần thiết / Yêu thích</label>
+                    <select id="itemPriority">
+                        <option value="high">Rất cần / Cực thích</option>
+                        <option value="med" selected>Thích vừa vừa</option>
+                        <option value="low">Mua sau cũng được</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn-add">+ Thêm mới</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <div class="filter-bar">
+                <div class="filter-buttons">
+                    <button class="active" onclick="setFilter('all', this)">Tất cả (<span id="countAll">0</span>)</button>
+                    <button onclick="setFilter('unpurchased', this)">Chưa mua (<span id="countUnpurchased">0</span>)</button>
+                    <button onclick="setFilter('purchased', this)">Đã mua (<span id="countPurchased">0</span>)</button>
+                </div>
+                <div class="sync-note">Tự động đồng bộ trực tuyến</div>
+            </div>
+
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width: 60px;">STT</th>
+                            <th>Tên món đồ</th>
+                            <th>Link sản phẩm</th>
+                            <th>Độ cần thiết</th>
+                            <th style="width: 110px; text-align: center;">Đã mua</th>
+                            <th style="width: 60px; text-align: center;">Xóa</th>
+                        </tr>
+                    </thead>
+                    <tbody id="wishlistBody">
+                        <tr>
+                            <td colspan="6" class="empty-state">Đang tải danh sách...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="app.js"></script>
+</body>
+</html>
