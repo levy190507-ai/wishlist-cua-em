@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const SUPABASE_URL = 'https://afmtmfadphrfnwazgvlo.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFmbXRtZmFkcGhyZm53YXpndmxvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MTI1NTcsImV4cCI6MjExMjQ4ODU1N30.Z45aZEEkkBZbxDC19R_w4eGDLXf5vpDFO0VtrS_glxc';
+const INTERNAL_EMAIL_DOMAIN = 'wishlist.local';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -32,6 +33,19 @@ const notifyBanner = document.getElementById('notifyBanner');
 const editModal = document.getElementById('editModal');
 const editForm = document.getElementById('editForm');
 
+function toInternalEmail(usernameInput) {
+    const clean = usernameInput.trim().toLowerCase();
+    if (clean.includes('@')) return clean;
+    return `${clean}@${INTERNAL_EMAIL_DOMAIN}`;
+}
+
+function formatDisplayName(user, profileUsername) {
+    if (profileUsername) return profileUsername;
+    if (user?.user_metadata?.username) return user.user_metadata.username;
+    const email = user?.email || '';
+    return email.endsWith(`@${INTERNAL_EMAIL_DOMAIN}`) ? email.split('@')[0] : email;
+}
+
 window.switchAuthMode = (mode) => {
     authMode = mode;
     authMessage.textContent = '';
@@ -48,8 +62,18 @@ window.switchAuthMode = (mode) => {
 
 authForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const email = document.getElementById('authEmail').value.trim();
+    const rawUsername = document.getElementById('authUsername').value.trim();
     const password = document.getElementById('authPassword').value;
+
+    if (!/^[a-zA-Z0-9._-]{3,30}$/.test(rawUsername) && !rawUsername.includes('@')) {
+        authMessage.style.color = '#e74c3c';
+        authMessage.textContent = 'Tên đăng nhập dài 3-30 ký tự (chữ không dấu, số, ., _, -).';
+        return;
+    }
+
+    const email = toInternalEmail(rawUsername);
+    const cleanUsername = rawUsername.includes('@') ? rawUsername.split('@')[0] : rawUsername.toLowerCase();
+
     authMessage.textContent = 'Đang xử lý...';
     authMessage.style.color = '#555';
 
@@ -57,24 +81,36 @@ authForm.addEventListener('submit', async (e) => {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) {
             authMessage.style.color = '#e74c3c';
-            authMessage.textContent = 'Sai email hoặc mật khẩu: ' + error.message;
+            authMessage.textContent = 'Sai tên đăng nhập hoặc mật khẩu.';
             return;
         }
         authForm.reset();
         authMessage.textContent = '';
     } else {
-        const { data, error } = await supabase.auth.signUp({ email, password });
+        const { data, error } = await supabase.auth.signUp({
+            email,
+            password,
+            options: {
+                data: { username: cleanUsername }
+            }
+        });
         if (error) {
             authMessage.style.color = '#e74c3c';
-            authMessage.textContent = 'Không đăng ký được: ' + error.message;
+            authMessage.textContent = 'Không tạo được tài khoản (tên có thể đã tồn tại): ' + error.message;
             return;
         }
         if (data.session) {
             authForm.reset();
             authMessage.textContent = '';
         } else {
-            authMessage.style.color = '#2e7d32';
-            authMessage.textContent = 'Đăng ký thành công! Hãy kiểm tra email hoặc đăng nhập.';
+            const { error: loginErr } = await supabase.auth.signInWithPassword({ email, password });
+            if (!loginErr) {
+                authForm.reset();
+                authMessage.textContent = '';
+            } else {
+                authMessage.style.color = '#2e7d32';
+                authMessage.textContent = 'Tạo tài khoản thành công! Bấm sang tab Đăng nhập để vào.';
+            }
         }
     }
 });
@@ -83,15 +119,15 @@ window.handleLogout = async () => {
     await supabase.auth.signOut();
 };
 
-async function fetchUserRole(userId) {
+async function fetchUserProfile(userId) {
     const { data, error } = await supabase
         .from('user_roles')
-        .select('role')
+        .select('role, username')
         .eq('user_id', userId)
         .maybeSingle();
 
-    if (error || !data) return 'user';
-    return data.role;
+    if (error || !data) return { role: 'user', username: null };
+    return data;
 }
 
 async function applySession(session) {
@@ -111,12 +147,12 @@ async function applySession(session) {
     }
 
     currentUser = session.user;
-    const role = await fetchUserRole(currentUser.id);
-    isAdmin = role === 'admin';
+    const profile = await fetchUserProfile(currentUser.id);
+    isAdmin = profile.role === 'admin';
 
     authSection.style.display = 'none';
     appSection.style.display = 'block';
-    userEmailDisplay.textContent = currentUser.email;
+    userEmailDisplay.textContent = `Xin chào, ${formatDisplayName(currentUser, profile.username)}`;
 
     if (isAdmin) {
         userRoleBadge.textContent = 'Quản trị viên (Admin)';
